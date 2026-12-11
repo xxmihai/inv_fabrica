@@ -1,0 +1,1833 @@
+<!DOCTYPE html>
+<html lang="ro" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0F172A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Inventar Oțel - Teren</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    input, textarea {
+      user-select: text;
+    }
+    html, body {
+      height: 100%;
+      width: 100%;
+      max-width: 100vw;
+      margin: 0;
+      padding: 0;
+      background-color: #0F172A;
+      color: #F8FAFC;
+      overflow-x: hidden;
+    }
+    /* Ascunde săgețile implicite ale inputurilor numerice */
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type=number] {
+      -moz-appearance: textfield;
+    }
+    /* Scrollbar discret doar unde e absolut necesar (lista inventar) */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0F172A;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    .btn-press:active {
+      transform: scale(0.97);
+    }
+  </style>
+</head>
+<body class="flex flex-col h-[100dvh] w-full max-w-[100vw] overflow-x-hidden bg-slate-950 text-slate-50 antialiased">
+
+  <!-- CONTAINER PRINCIPAL APLICAȚIE -->
+  <div id="app" class="flex flex-col h-full w-full max-w-2xl mx-auto bg-slate-900 shadow-2xl sm:border-x border-slate-800 relative overflow-x-hidden">
+    <!-- Conținutul este randat dinamic din JavaScript -->
+  </div>
+
+  <!-- TOAST / MESAJ NOTIFICARE (Fără alert()) -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- MODAL PERSONALIZAT (Pentru valori custom: lungime, format, ochiuri, confirmare ștergere) -->
+  <div id="custom-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div id="custom-modal-box" class="bg-slate-900 border-2 border-amber-500 rounded-2xl w-full max-w-md p-5 shadow-2xl">
+      <!-- Conținut modal -->
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * CONFIGURAȚIE & NOMENCLATOR PRODUSE (CONFORM STRUCTURII EXCEL)
+     * ============================================================================
+     */
+    const CONFIG = {
+      STORAGE_ITEMS_KEY: 'inventar_otel_items_v2',
+      STORAGE_OPERATOR_KEY: 'inventar_otel_operator_v1',
+      STORAGE_CALIBRATION_KEY: 'inventar_otel_calibration_v2',
+      STEEL_DENSITY_FACTOR: 0.006165375, // kg/m pentru diametru în mm: (pi/4) * 7.85 * 10^-3 * D^2
+
+      FABRICI: ['P1', 'P2', 'P3'],
+
+      DEPARTMENTS: {
+        P1: ['DEPOZIT', 'FABRICA'],
+        P2: ['DEPOZIT', 'FABRICA'],
+        P3: ['FABRICA']
+      },
+
+      TYPES: {
+        'P1|DEPOZIT': ['BARA'],
+        'P1|FABRICA': ['BARA', 'COLAC'],
+        'P2|DEPOZIT': ['COLAC', 'BOBINE', 'PLASA SUDATA'],
+        'P2|FABRICA': ['ETRIERI'],
+        'P3|FABRICA': ['FASONAT', 'SEMIFABRICAT']
+      },
+
+      QUALITIES: {
+        'P1|DEPOZIT|BARA': ['B500B', 'B500C', 'FS', 'OB37', 'PC52'],
+        'P1|FABRICA|BARA': ['B500B', 'B500C', 'FS', 'OB37', 'PC52'],
+        'P1|FABRICA|COLAC': ['B500A', 'B500B', 'B500C', 'OB37', 'PC52'],
+        'P2|DEPOZIT|COLAC': ['SAE1006', 'SAE1008', 'SAE1010', 'SAE1012', 'SAE1015', 'SAE1017', 'GR40'],
+        'P2|DEPOZIT|BOBINE': ['B500A', 'B500B', 'B500C'],
+        'P2|DEPOZIT|PLASA SUDATA': ['B500A', 'B500AS', 'PSTRA'],
+        'P2|FABRICA|ETRIERI': ['B500A'],
+        'P3|FABRICA|FASONAT': ['B500A', 'B500C'],
+        'P3|FABRICA|SEMIFABRICAT': ['B500A', 'B500C']
+      },
+
+      DIAMETERS: {
+        'P1|DEPOZIT|BARA': [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 32, 36, 40],
+        'P1|FABRICA|BARA': [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 32, 36, 40],
+        'P1|FABRICA|COLAC': [6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 25],
+        'P2|DEPOZIT|COLAC': [6, 7, 8, 9, 10, 12, 14, 16],
+        'P2|DEPOZIT|BOBINE': [6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 25],
+        'P2|DEPOZIT|PLASA SUDATA': [4, 6, 8, 10, 12],
+        'P2|FABRICA|ETRIERI': [6, 8],
+        'P3|FABRICA|FASONAT': [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 32],
+        'P3|FABRICA|SEMIFABRICAT': [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 32]
+      },
+
+      LENGTHS_BARA: [
+        6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 14000,
+        15000, 16000, 17000, 18000, 20000, 22000, 25000, 28000, 32000, 40000
+      ],
+
+      LENGTHS_SEMIFABRICAT: [
+        6000, 7000, 8000, 9000, 10000, 11000, 12000
+      ],
+
+      MESH_FORMATS: ['2000X3000', '2000X5000', '2000X6000', '2150X5000', '2300X6000'],
+      MESH_EYES: ['100X100', '150X150', '200X200'],
+
+      ETRIERI_SPECS: {
+        6: [
+          { format: '10x15cm', bucPerPalet: 5600, kgPerPalet: 721.28 },
+          { format: '10x20cm', bucPerPalet: 4480, kgPerPalet: 676.48 },
+          { format: '15x15cm', bucPerPalet: 4000, kgPerPalet: 604 },
+          { format: '15x20cm', bucPerPalet: 3000, kgPerPalet: 519.6 },
+          { format: '15x25cm', bucPerPalet: 2700, kgPerPalet: 539.46 },
+          { format: '15x30cm', bucPerPalet: 2400, kgPerPalet: 532.8 },
+          { format: '20x20cm', bucPerPalet: 2880, kgPerPalet: 575.424 },
+          { format: '20x25cm', bucPerPalet: 2400, kgPerPalet: 532.8 },
+          { format: '20x30cm', bucPerPalet: 1920, kgPerPalet: 468.864 },
+          { format: '20x35cm', bucPerPalet: 1600, kgPerPalet: 426.24 },
+          { format: '20x40cm', bucPerPalet: 1600, kgPerPalet: 454.72 },
+          { format: '25x25cm', bucPerPalet: 1800, kgPerPalet: 439.56 },
+          { format: '25x30cm', bucPerPalet: 1680, kgPerPalet: 447.552 },
+          { format: '25x35cm', bucPerPalet: 1200, kgPerPalet: 341.04 },
+          { format: '30x30cm', bucPerPalet: 1680, kgPerPalet: 477.456 }
+        ],
+        8: [
+          { format: '10x20cm', bucPerPalet: 3360, kgPerPalet: 915.936 },
+          { format: '15x15cm', bucPerPalet: 3000, kgPerPalet: 817.8 },
+          { format: '15x20cm', bucPerPalet: 2500, kgPerPalet: 780.25 },
+          { format: '15x25cm', bucPerPalet: 1800, kgPerPalet: 632.88 },
+          { format: '15x30cm', bucPerPalet: 2000, kgPerPalet: 782 },
+          { format: '20x20cm', bucPerPalet: 2000, kgPerPalet: 703.2 },
+          { format: '20x25cm', bucPerPalet: 1680, kgPerPalet: 656.88 },
+          { format: '20x30cm', bucPerPalet: 1600, kgPerPalet: 688.96 },
+          { format: '20x35cm', bucPerPalet: 1120, kgPerPalet: 526.512 },
+          { format: '20x40cm', bucPerPalet: 1120, kgPerPalet: 570.752 },
+          { format: '25x25cm', bucPerPalet: 1260, kgPerPalet: 542.556 },
+          { format: '25x30cm', bucPerPalet: 1200, kgPerPalet: 564.12 },
+          { format: '25x35cm', bucPerPalet: 840, kgPerPalet: 428.064 },
+          { format: '30x30cm', bucPerPalet: 1200, kgPerPalet: 611.52 },
+          { format: '35x35cm', bucPerPalet: 560, kgPerPalet: 322 }
+        ]
+      }
+    };
+
+    /**
+     * ============================================================================
+     * STAREA GLOBALĂ A APLICAȚIEI
+     * ============================================================================
+     */
+    const state = {
+      screen: 'HOME', // 'HOME' | 'WIZARD' | 'LIST'
+      operator: localStorage.getItem(CONFIG.STORAGE_OPERATOR_KEY) || '',
+      items: JSON.parse(localStorage.getItem(CONFIG.STORAGE_ITEMS_KEY) || '[]'),
+      calibration: JSON.parse(localStorage.getItem(CONFIG.STORAGE_CALIBRATION_KEY) || 'null'),
+
+      wizard: {
+        step: 'FABRICA', // 'FABRICA' | 'DEPARTAMENT' | 'TIP' | 'CALITATE' | 'DIAMETRU' | 'LUNGIME' | 'FORMAT' | 'OCHIURI' | 'ETRIER_FORMAT' | 'CANTITATE'
+        fabrica: '',
+        departament: '',
+        tip: '',
+        calitate: '',
+        diametru: null,
+        lungime: null,
+        format: '',
+        ochiuri: '',
+        etrierSpec: null,
+
+        // Câmpuri pas final (Cantitate & Greutate)
+        legaturi: 0,
+        bucati: 0,
+        bucatiPerLegatura: 50,
+        paleti: 0,
+        manualWeight: '',
+        weighedList: [],
+        currentWeightInput: '',
+        observatii: ''
+      }
+    };
+
+    /**
+     * ============================================================================
+     * FUNCȚII UTILITARE & CALCULE FIZICE
+     * ============================================================================
+     */
+    function saveItems() {
+      localStorage.setItem(CONFIG.STORAGE_ITEMS_KEY, JSON.stringify(state.items));
+    }
+
+    function saveOperator(name) {
+      state.operator = name;
+      localStorage.setItem(CONFIG.STORAGE_OPERATOR_KEY, name);
+    }
+
+    function saveCalibration(calObj) {
+      state.calibration = calObj;
+      if (calObj) {
+        localStorage.setItem(CONFIG.STORAGE_CALIBRATION_KEY, JSON.stringify(calObj));
+      } else {
+        localStorage.removeItem(CONFIG.STORAGE_CALIBRATION_KEY);
+      }
+    }
+
+    function getProductSignature(w = state.wizard) {
+      return [
+        w.fabrica,
+        w.departament,
+        w.tip,
+        w.calitate,
+        w.diametru || '',
+        w.lungime || '',
+        w.format || '',
+        w.ochiuri || ''
+      ].join('|');
+    }
+
+    // Greutate teoretică pentru o bară (kg)
+    function calcTheoreticalBarWeight(diametruMm, lungimeMm) {
+      if (!diametruMm || !lungimeMm) return 0;
+      const lengthMeters = lungimeMm / 1000;
+      return CONFIG.STEEL_DENSITY_FACTOR * (diametruMm * diametruMm) * lengthMeters;
+    }
+
+    // Greutate teoretică pentru o foaie de plasă sudată (kg)
+    function calcTheoreticalMeshSheetWeight(diametruMm, formatStr, ochiuriStr) {
+      if (!diametruMm || !formatStr || !ochiuriStr) return 0;
+      const [wStr, lStr] = formatStr.toUpperCase().split('X');
+      const [oxStr, oyStr] = ochiuriStr.toUpperCase().split('X');
+      const W = parseFloat(wStr);
+      const L = parseFloat(lStr);
+      const Ox = parseFloat(oxStr);
+      const Oy = parseFloat(oyStr);
+      if (!W || !L || !Ox || !Oy) return 0;
+
+      const areaSqM = (L / 1000) * (W / 1000);
+      const avgOchiMm = (Ox + Oy) / 2;
+      const kgPerMeter = CONFIG.STEEL_DENSITY_FACTOR * (diametruMm * diametruMm);
+      return areaSqM * (2000 / avgOchiMm) * kgPerMeter;
+    }
+
+    // Calculează rezultatele în timp real pentru pasul final
+    function computeCurrentQuantities() {
+      const w = state.wizard;
+      const combo = `${w.fabrica}|${w.departament}|${w.tip}`;
+      const sig = getProductSignature(w);
+
+      let activeCal = (state.calibration && state.calibration.signature === sig) ? state.calibration : null;
+
+      let legaturi = Number(w.legaturi) || 0;
+      let bucati = Number(w.bucati) || 0;
+      let greutateIntrodusa = 0;
+      let greutateCalculata = 0;
+      let greutateTotala = 0;
+      let modCalcul = '';
+      let unitWeight = 0;
+      let avgCalibratedWeight = 0;
+      let calibrationCount = 0;
+
+      if (combo === 'P1|DEPOZIT|BARA') {
+        const currentWeighed = w.weighedList.map(Number).filter(n => n > 0);
+        const allSamples = currentWeighed.length > 0
+          ? currentWeighed
+          : (activeCal ? activeCal.samples : []);
+
+        calibrationCount = allSamples.length;
+        if (calibrationCount > 0) {
+          const sumSamples = allSamples.reduce((a, b) => a + b, 0);
+          avgCalibratedWeight = sumSamples / calibrationCount;
+        }
+
+        const weighedInThisBatch = currentWeighed.length;
+        greutateIntrodusa = currentWeighed.reduce((a, b) => a + b, 0);
+
+        const remainingBundles = Math.max(0, legaturi - weighedInThisBatch);
+        const calcBundlesWeight = remainingBundles * avgCalibratedWeight;
+        const extraBarsWeight = bucati * calcTheoreticalBarWeight(w.diametru, w.lungime);
+
+        greutateCalculata = calcBundlesWeight + extraBarsWeight;
+        greutateTotala = greutateIntrodusa + greutateCalculata;
+        modCalcul = calibrationCount > 0
+          ? `Medie ${avgCalibratedWeight.toFixed(1)} kg/leg (${calibrationCount} cânt.)`
+          : 'Necesar cântărire 1-3 legături';
+      }
+      else if (combo === 'P1|FABRICA|BARA') {
+        unitWeight = calcTheoreticalBarWeight(w.diametru, w.lungime);
+        const bucPerLeg = Number(w.bucatiPerLegatura) || 0;
+        const totalBars = (legaturi * bucPerLeg) + bucati;
+        bucati = totalBars;
+        greutateIntrodusa = 0;
+        greutateCalculata = totalBars * unitWeight;
+        greutateTotala = greutateCalculata;
+        modCalcul = `Teoretic (${unitWeight.toFixed(2)} kg/bară)`;
+      }
+      else if (combo === 'P1|FABRICA|COLAC' || combo === 'P2|DEPOZIT|BOBINE') {
+        const list = w.weighedList.map(Number).filter(n => n > 0);
+        bucati = list.length;
+        greutateIntrodusa = list.reduce((a, b) => a + b, 0);
+        greutateCalculata = 0;
+        greutateTotala = greutateIntrodusa;
+        modCalcul = `Manual individual (${bucati} buc)`;
+      }
+      else if (combo === 'P2|DEPOZIT|COLAC') {
+        const currentWeighed = w.weighedList.map(Number).filter(n => n > 0);
+        const allSamples = currentWeighed.length > 0
+          ? currentWeighed
+          : (activeCal ? activeCal.samples : []);
+
+        calibrationCount = allSamples.length;
+        if (calibrationCount > 0) {
+          const sumSamples = allSamples.reduce((a, b) => a + b, 0);
+          avgCalibratedWeight = sumSamples / calibrationCount;
+        }
+
+        const weighedInThisBatch = currentWeighed.length;
+        greutateIntrodusa = currentWeighed.reduce((a, b) => a + b, 0);
+
+        const remainingCoils = Math.max(0, bucati - weighedInThisBatch);
+        greutateCalculata = remainingCoils * avgCalibratedWeight;
+        greutateTotala = greutateIntrodusa + greutateCalculata;
+        modCalcul = calibrationCount > 0
+          ? `Medie ${avgCalibratedWeight.toFixed(1)} kg/colac (${calibrationCount} cânt.)`
+          : 'Necesar cântărire 1-3 colaci';
+      }
+      else if (combo === 'P2|DEPOZIT|PLASA SUDATA') {
+        unitWeight = calcTheoreticalMeshSheetWeight(w.diametru, w.format, w.ochiuri);
+        const bucPerLeg = Number(w.bucatiPerLegatura) || 0;
+        const totalSheets = legaturi * bucPerLeg;
+        bucati = totalSheets;
+        greutateIntrodusa = 0;
+        greutateCalculata = totalSheets * unitWeight;
+        greutateTotala = greutateCalculata;
+        modCalcul = `Teoretic plasă (${unitWeight.toFixed(2)} kg/foaie)`;
+      }
+      else if (combo === 'P2|FABRICA|ETRIERI') {
+        const paleti = parseFloat(String(w.paleti).replace(',', '.')) || 0;
+        legaturi = paleti;
+        if (w.etrierSpec && paleti > 0) {
+          bucati = Math.round(paleti * w.etrierSpec.bucPerPalet);
+          greutateCalculata = paleti * w.etrierSpec.kgPerPalet;
+          greutateTotala = greutateCalculata;
+          modCalcul = `Palet ${w.etrierSpec.format} (${w.etrierSpec.kgPerPalet} kg/pal)`;
+        } else {
+          bucati = 0;
+          greutateTotala = 0;
+          modCalcul = 'Introdu nr. paleți';
+        }
+      }
+      else if (combo === 'P3|FABRICA|FASONAT' || combo === 'P3|FABRICA|SEMIFABRICAT') {
+        const manualKg = parseFloat(String(w.manualWeight).replace(',', '.')) || 0;
+        greutateIntrodusa = manualKg;
+        greutateCalculata = 0;
+        greutateTotala = manualKg;
+        modCalcul = 'Introducere manuală kg';
+      }
+
+      return {
+        combo,
+        legaturi,
+        bucati,
+        greutateIntrodusa: Number(greutateIntrodusa.toFixed(2)),
+        greutateCalculata: Number(greutateCalculata.toFixed(2)),
+        greutateTotala: Number(greutateTotala.toFixed(2)),
+        modCalcul,
+        unitWeight,
+        avgCalibratedWeight,
+        calibrationCount
+      };
+    }
+
+    // Calculează totalul cumulat deja salvat în inventar pentru diametrul și tipul curent
+    function getCumulativeDiameterTotal() {
+      const w = state.wizard;
+      if (!w.diametru) return 0;
+      return state.items
+        .filter(item =>
+          item.fabrica === w.fabrica &&
+          item.departament === w.departament &&
+          item.tip === w.tip &&
+          Number(item.diametru) === Number(w.diametru)
+        )
+        .reduce((sum, item) => sum + (Number(item.greutateTotala) || 0), 0);
+    }
+
+    function formatNumber(num) {
+      return Number(num || 0).toLocaleString('ro-RO', { maximumFractionDigits: 2 });
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const bg = type === 'error'
+        ? 'bg-red-600 border-red-400 text-white'
+        : type === 'warning'
+        ? 'bg-amber-500 border-amber-300 text-slate-950'
+        : 'bg-emerald-600 border-emerald-400 text-white';
+      el.className = `${bg} border-2 px-4 py-3.5 rounded-2xl shadow-2xl font-extrabold text-base text-center transition-all duration-300 transform translate-y-0 opacity-100`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-10px)';
+        setTimeout(() => el.remove(), 300);
+      }, 2600);
+    }
+
+    function openModal(htmlContent) {
+      const modal = document.getElementById('custom-modal');
+      const box = document.getElementById('custom-modal-box');
+      box.innerHTML = htmlContent;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeModal() {
+      const modal = document.getElementById('custom-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    /**
+     * ============================================================================
+     * NAVIGARE WIZARD (PAS-CU-PAS)
+     * ============================================================================
+     */
+    function getWizardStepsFlow(w = state.wizard) {
+      const steps = ['FABRICA', 'DEPARTAMENT', 'TIP', 'CALITATE', 'DIAMETRU'];
+      if (w.tip === 'BARA' || w.tip === 'SEMIFABRICAT') {
+        steps.push('LUNGIME');
+      } else if (w.tip === 'PLASA SUDATA') {
+        steps.push('FORMAT', 'OCHIURI');
+      } else if (w.tip === 'ETRIERI') {
+        steps.push('ETRIER_FORMAT');
+      }
+      steps.push('CANTITATE');
+      return steps;
+    }
+
+    function startNewWizard() {
+      if (!state.operator.trim()) {
+        showToast('Introdu mai întâi Numele Operatorului!', 'error');
+        const input = document.getElementById('operator-input');
+        if (input) input.focus();
+        return;
+      }
+      state.wizard = {
+        step: 'FABRICA',
+        fabrica: '',
+        departament: '',
+        tip: '',
+        calitate: '',
+        diametru: null,
+        lungime: null,
+        format: '',
+        ochiuri: '',
+        etrierSpec: null,
+        legaturi: 0,
+        bucati: 0,
+        bucatiPerLegatura: 50,
+        paleti: 0,
+        manualWeight: '',
+        weighedList: [],
+        currentWeightInput: '',
+        observatii: ''
+      };
+      state.screen = 'WIZARD';
+      render();
+    }
+
+    function selectFabrica(fab) {
+      const prevSig = getProductSignature();
+      state.wizard.fabrica = fab;
+      state.wizard.departament = '';
+      state.wizard.tip = '';
+      state.wizard.calitate = '';
+      state.wizard.diametru = null;
+      state.wizard.lungime = null;
+      state.wizard.format = '';
+      state.wizard.ochiuri = '';
+      state.wizard.etrierSpec = null;
+      resetQuantities();
+
+      const deps = CONFIG.DEPARTMENTS[fab] || [];
+      if (deps.length === 1) {
+        selectDepartament(deps[0]);
+        return;
+      } else {
+        state.wizard.step = 'DEPARTAMENT';
+      }
+      if (getProductSignature() !== prevSig) saveCalibration(null);
+      render();
+    }
+
+    function selectDepartament(dep) {
+      state.wizard.departament = dep;
+      state.wizard.tip = '';
+      state.wizard.calitate = '';
+      state.wizard.diametru = null;
+      state.wizard.lungime = null;
+      state.wizard.format = '';
+      state.wizard.ochiuri = '';
+      state.wizard.etrierSpec = null;
+      resetQuantities();
+      saveCalibration(null);
+
+      const availableTypes = CONFIG.TYPES[`${state.wizard.fabrica}|${dep}`] || [];
+      if (availableTypes.length === 1) {
+        selectTip(availableTypes[0]);
+        return;
+      } else {
+        state.wizard.step = 'TIP';
+      }
+      render();
+    }
+
+    function selectTip(tip) {
+      state.wizard.tip = tip;
+      state.wizard.calitate = '';
+      state.wizard.diametru = null;
+      state.wizard.lungime = null;
+      state.wizard.format = '';
+      state.wizard.ochiuri = '';
+      state.wizard.etrierSpec = null;
+      resetQuantities();
+      saveCalibration(null);
+
+      const key = `${state.wizard.fabrica}|${state.wizard.departament}|${tip}`;
+      const qualities = CONFIG.QUALITIES[key] || [];
+      if (qualities.length === 1) {
+        selectCalitate(qualities[0]);
+        return;
+      } else {
+        state.wizard.step = 'CALITATE';
+      }
+      render();
+    }
+
+    function selectCalitate(cal) {
+      state.wizard.calitate = cal;
+      state.wizard.diametru = null;
+      state.wizard.lungime = null;
+      state.wizard.format = '';
+      state.wizard.ochiuri = '';
+      state.wizard.etrierSpec = null;
+      resetQuantities();
+      saveCalibration(null);
+      state.wizard.step = 'DIAMETRU';
+      render();
+    }
+
+    function selectDiametru(diam) {
+      state.wizard.diametru = Number(diam);
+      state.wizard.lungime = null;
+      state.wizard.format = '';
+      state.wizard.ochiuri = '';
+      state.wizard.etrierSpec = null;
+      resetQuantities();
+      saveCalibration(null);
+
+      if (state.wizard.tip === 'BARA' || state.wizard.tip === 'SEMIFABRICAT') {
+        state.wizard.step = 'LUNGIME';
+      } else if (state.wizard.tip === 'PLASA SUDATA') {
+        state.wizard.step = 'FORMAT';
+      } else if (state.wizard.tip === 'ETRIERI') {
+        state.wizard.step = 'ETRIER_FORMAT';
+      } else {
+        state.wizard.step = 'CANTITATE';
+      }
+      render();
+    }
+
+    function selectLungime(len) {
+      state.wizard.lungime = len ? Number(len) : null;
+      resetQuantities();
+      saveCalibration(null);
+      state.wizard.step = 'CANTITATE';
+      render();
+    }
+
+    function selectFormat(fmt) {
+      state.wizard.format = fmt.toUpperCase();
+      resetQuantities();
+      saveCalibration(null);
+      state.wizard.step = 'OCHIURI';
+      render();
+    }
+
+    function selectOchiuri(och) {
+      state.wizard.ochiuri = och.toUpperCase();
+      resetQuantities();
+      saveCalibration(null);
+      state.wizard.step = 'CANTITATE';
+      render();
+    }
+
+    function selectEtrierFormat(specObj) {
+      state.wizard.etrierSpec = specObj;
+      state.wizard.format = specObj.format;
+      resetQuantities();
+      saveCalibration(null);
+      state.wizard.step = 'CANTITATE';
+      render();
+    }
+
+    function resetQuantities() {
+      state.wizard.legaturi = 0;
+      state.wizard.bucati = 0;
+      state.wizard.bucatiPerLegatura = state.wizard.tip === 'PLASA SUDATA' ? 50 : 0;
+      state.wizard.paleti = 0;
+      state.wizard.manualWeight = '';
+      state.wizard.weighedList = [];
+      state.wizard.currentWeightInput = '';
+      state.wizard.observatii = '';
+    }
+
+    function wizardGoBack() {
+      const w = state.wizard;
+      const steps = getWizardStepsFlow(w);
+      let idx = steps.indexOf(w.step) - 1;
+
+      while (idx >= 0) {
+        const s = steps[idx];
+        if (s === 'DEPARTAMENT' && (CONFIG.DEPARTMENTS[w.fabrica] || []).length <= 1) {
+          idx--;
+          continue;
+        }
+        if (s === 'TIP' && (CONFIG.TYPES[`${w.fabrica}|${w.departament}`] || []).length <= 1) {
+          idx--;
+          continue;
+        }
+        if (s === 'CALITATE' && (CONFIG.QUALITIES[`${w.fabrica}|${w.departament}|${w.tip}`] || []).length <= 1) {
+          idx--;
+          continue;
+        }
+        break;
+      }
+
+      if (idx < 0) {
+        state.screen = 'HOME';
+      } else {
+        w.step = steps[idx];
+      }
+      render();
+    }
+
+    function wizardGoNext() {
+      const w = state.wizard;
+      const steps = getWizardStepsFlow(w);
+      const idx = steps.indexOf(w.step);
+
+      if (w.step === 'FABRICA' && !w.fabrica) return showToast('Selectează Fabrica (P1, P2 sau P3)', 'warning');
+      if (w.step === 'DEPARTAMENT' && !w.departament) return showToast('Selectează Departamentul', 'warning');
+      if (w.step === 'TIP' && !w.tip) return showToast('Selectează Tipul produsului', 'warning');
+      if (w.step === 'CALITATE' && !w.calitate) return showToast('Selectează Calitatea', 'warning');
+      if (w.step === 'DIAMETRU' && !w.diametru) return showToast('Selectează Diametrul', 'warning');
+      if (w.step === 'LUNGIME' && w.tip === 'BARA' && !w.lungime) return showToast('Selectează Lungimea', 'warning');
+      if (w.step === 'FORMAT' && !w.format) return showToast('Selectează Formatul plasei', 'warning');
+      if (w.step === 'OCHIURI' && !w.ochiuri) return showToast('Selectează Ochiurile plasei', 'warning');
+      if (w.step === 'ETRIER_FORMAT' && !w.etrierSpec) return showToast('Selectează Formatul etrierului', 'warning');
+
+      if (idx < steps.length - 1) {
+        w.step = steps[idx + 1];
+        render();
+      } else {
+        saveCurrentEntry('HOME');
+      }
+    }
+
+    /**
+     * ============================================================================
+     * SALVARE ÎNREGISTRARE ÎN INVENTAR
+     * ============================================================================
+     */
+    function saveCurrentEntry(afterAction = 'SAME_PRODUCT') {
+      const w = state.wizard;
+      const calc = computeCurrentQuantities();
+
+      if (calc.greutateTotala <= 0) {
+        showToast('Introdu cantitatea / greutatea înainte de salvare!', 'error');
+        return;
+      }
+
+      // Actualizăm memoria de calibrare dacă suntem pe un produs cu calibrare (P1 Depozit Bara sau P2 Depozit Colac)
+      const sig = getProductSignature(w);
+      const currentWeighed = w.weighedList.map(Number).filter(n => n > 0);
+      if ((calc.combo === 'P1|DEPOZIT|BARA' || calc.combo === 'P2|DEPOZIT|COLAC') && currentWeighed.length > 0) {
+        const existingSamples = (state.calibration && state.calibration.signature === sig)
+          ? state.calibration.samples
+          : [];
+        const combinedSamples = [...existingSamples, ...currentWeighed];
+        const avg = combinedSamples.reduce((a, b) => a + b, 0) / combinedSamples.length;
+        saveCalibration({
+          signature: sig,
+          samples: combinedSamples,
+          avg: avg
+        });
+      }
+
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const timestamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+      const entry = {
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        dataOra: timestamp,
+        operator: state.operator.trim(),
+        fabrica: w.fabrica,
+        departament: w.departament,
+        tip: w.tip,
+        calitate: w.calitate,
+        diametru: w.diametru,
+        lungime: w.lungime || '',
+        format: w.format || '',
+        ochiuri: w.ochiuri || '',
+        legaturi: calc.legaturi,
+        bucati: calc.bucati,
+        greutateIntrodusa: calc.greutateIntrodusa,
+        greutateCalculata: calc.greutateCalculata,
+        greutateTotala: calc.greutateTotala,
+        modCalcul: calc.modCalcul,
+        observatii: (w.observatii || '').trim()
+      };
+
+      state.items.unshift(entry);
+      saveItems();
+      showToast(`Salvat: ${formatNumber(entry.greutateTotala)} kg!`, 'success');
+
+      if (afterAction === 'SAME_PRODUCT') {
+        resetQuantities();
+        render();
+      } else if (afterAction === 'CHANGE_DIAMETER') {
+        saveCalibration(null);
+        w.diametru = null;
+        w.lungime = null;
+        w.format = '';
+        w.ochiuri = '';
+        w.etrierSpec = null;
+        resetQuantities();
+        w.step = 'DIAMETRU';
+        render();
+      } else {
+        state.screen = 'HOME';
+        render();
+      }
+    }
+
+    /**
+     * ============================================================================
+     * EXPORT CSV / EXCEL & PARTAJARE WHATSAPP / EMAIL
+     * ============================================================================
+     */
+    function generateCSVContent() {
+      const headers = [
+        'Data_Ora',
+        'Operator',
+        'Fabrica',
+        'Departament',
+        'Tip',
+        'Calitate',
+        'Diametru_mm',
+        'Lungime_mm',
+        'Format',
+        'Legaturi_Paleti',
+        'Bucati',
+        'Greutate_kg',
+        'Mod_Calcul',
+        'Observatii'
+      ];
+
+      const escapeCSV = (val) => {
+        if (val === null || val === undefined) return '';
+        const str = String(val).replace(/"/g, '""');
+        if (str.includes(';') || str.includes('"') || str.includes('\n')) {
+          return `"${str}"`;
+        }
+        return str;
+      };
+
+      const rows = state.items.map(item => {
+        const formatCombined = [item.format, item.ochiuri].filter(Boolean).join(' / ');
+        return [
+          item.dataOra,
+          item.operator,
+          item.fabrica,
+          item.departament,
+          item.tip,
+          item.calitate,
+          item.diametru,
+          item.lungime,
+          formatCombined,
+          String(item.legaturi).replace('.', ','),
+          item.bucati,
+          String(item.greutateTotala).replace('.', ','),
+          item.modCalcul,
+          item.observatii
+        ].map(escapeCSV).join(';');
+      });
+
+      return '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
+    }
+
+    function getExportFilename() {
+      const safeOp = (state.operator || 'Operator').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const dateStr = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+      return `Inventar_${safeOp}_${dateStr}.csv`;
+    }
+
+    function downloadCSVFile(csvContent, filename) {
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function handleExport(channel) {
+      if (state.items.length === 0) {
+        showToast('Nu există poziții salvate pentru export!', 'error');
+        return;
+      }
+
+      const csvContent = generateCSVContent();
+      const filename = getExportFilename();
+      const totalKg = state.items.reduce((s, i) => s + (Number(i.greutateTotala) || 0), 0);
+      const summaryText = `Inventar Oțel - Operator: ${state.operator}\nPoziții: ${state.items.length}\nTotal Greutate: ${formatNumber(totalKg)} kg\nFișier: ${filename}`;
+
+      if (channel === 'DOWNLOAD') {
+        downloadCSVFile(csvContent, filename);
+        showToast(`Fișier descărcat: ${filename}`, 'success');
+        return;
+      }
+
+      // Încercăm Web Share API cu fișier atașat (funcționează nativ pe Android Chrome și iOS Safari pentru WhatsApp & Email)
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const file = new File([blob], filename, { type: 'text/csv' });
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            title: `Inventar Oțel - ${state.operator}`,
+            text: summaryText,
+            files: [file]
+          });
+          showToast('Fișier pregătit pentru trimitere!', 'success');
+          return;
+        } catch (err) {
+          if (err.name === 'AbortError') return; // Utilizatorul a închis meniul share
+        }
+      }
+
+      // Fallback dacă browserul nu suportă partajarea directă de fișiere: descarcă fișierul și deschide WhatsApp / Email
+      downloadCSVFile(csvContent, filename);
+
+      if (channel === 'WHATSAPP') {
+        showToast('Fișierul CSV s-a descărcat! Atașează-l în WhatsApp.', 'warning');
+        setTimeout(() => {
+          window.open(`https://wa.me/?text=${encodeURIComponent(summaryText)}`, '_blank');
+        }, 600);
+      } else if (channel === 'EMAIL') {
+        showToast('Fișierul CSV s-a descărcat! Atașează-l în Email.', 'warning');
+        setTimeout(() => {
+          const subject = encodeURIComponent(`Inventar Oțel - ${state.operator} (${formatNumber(totalKg)} kg)`);
+          const body = encodeURIComponent(summaryText + '\n\n(Atașează fișierul CSV descărcat în telefon/tabletă)');
+          window.location.href = `mailto:?subject=${subject}&body=${body}`;
+        }, 600);
+      }
+    }
+
+    /**
+     * ============================================================================
+     * MODALE PENTRU VALORI PERSONALIZATE & CONFIRMĂRI
+     * ============================================================================
+     */
+    function openCustomLengthModal() {
+      openModal(`
+        <h3 class="text-xl font-black text-amber-400 mb-3">ALTĂ LUNGIME [mm]</h3>
+        <p class="text-slate-300 text-sm mb-4">Introdu lungimea barei în milimetri (ex: 13500 pentru 13.5m):</p>
+        <input id="modal-custom-len" type="number" inputmode="numeric" placeholder="ex: 13500"
+          class="w-full h-16 px-4 text-2xl font-black bg-slate-800 border-2 border-slate-600 focus:border-amber-500 rounded-xl text-white mb-4 outline-none" />
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="closeModal()" class="h-14 rounded-xl bg-slate-700 text-white font-extrabold text-lg btn-press">ANULEAZĂ</button>
+          <button onclick="confirmCustomLength()" class="h-14 rounded-xl bg-amber-500 text-slate-950 font-black text-lg btn-press">CONFIRMĂ</button>
+        </div>
+      `);
+      setTimeout(() => document.getElementById('modal-custom-len')?.focus(), 100);
+    }
+
+    function confirmCustomLength() {
+      const val = Number(document.getElementById('modal-custom-len')?.value);
+      if (!val || val < 500 || val > 100000) {
+        showToast('Introdu o lungime validă în mm (ex: 12000)', 'error');
+        return;
+      }
+      closeModal();
+      selectLungime(val);
+    }
+
+    function openCustomFormatModal() {
+      openModal(`
+        <h3 class="text-xl font-black text-amber-400 mb-3">ALT FORMAT PLASĂ [mm]</h3>
+        <p class="text-slate-300 text-sm mb-4">Introdu Lățimea și Lungimea foii în mm:</p>
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-400 mb-1">LĂȚIME (mm)</label>
+            <input id="modal-fmt-w" type="number" inputmode="numeric" value="2000"
+              class="w-full h-16 px-3 text-2xl font-black bg-slate-800 border-2 border-slate-600 focus:border-amber-500 rounded-xl text-white outline-none text-center" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-400 mb-1">LUNGIME (mm)</label>
+            <input id="modal-fmt-l" type="number" inputmode="numeric" placeholder="ex: 4000"
+              class="w-full h-16 px-3 text-2xl font-black bg-slate-800 border-2 border-slate-600 focus:border-amber-500 rounded-xl text-white outline-none text-center" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="closeModal()" class="h-14 rounded-xl bg-slate-700 text-white font-extrabold text-lg btn-press">ANULEAZĂ</button>
+          <button onclick="confirmCustomFormat()" class="h-14 rounded-xl bg-amber-500 text-slate-950 font-black text-lg btn-press">CONFIRMĂ</button>
+        </div>
+      `);
+      setTimeout(() => document.getElementById('modal-fmt-l')?.focus(), 100);
+    }
+
+    function confirmCustomFormat() {
+      const w = Number(document.getElementById('modal-fmt-w')?.value);
+      const l = Number(document.getElementById('modal-fmt-l')?.value);
+      if (!w || !l || w < 500 || l < 500) {
+        showToast('Introdu dimensiuni valide în mm!', 'error');
+        return;
+      }
+      closeModal();
+      selectFormat(`${w}X${l}`);
+    }
+
+    function openCustomEyesModal() {
+      openModal(`
+        <h3 class="text-xl font-black text-amber-400 mb-3">ALTE OCHIURI PLASĂ [mm]</h3>
+        <p class="text-slate-300 text-sm mb-4">Introdu dimensiunea ochiului în mm (ex: 250 x 250):</p>
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-400 mb-1">OCHI X (mm)</label>
+            <input id="modal-eye-x" type="number" inputmode="numeric" placeholder="250"
+              class="w-full h-16 px-3 text-2xl font-black bg-slate-800 border-2 border-slate-600 focus:border-amber-500 rounded-xl text-white outline-none text-center" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-400 mb-1">OCHI Y (mm)</label>
+            <input id="modal-eye-y" type="number" inputmode="numeric" placeholder="250"
+              class="w-full h-16 px-3 text-2xl font-black bg-slate-800 border-2 border-slate-600 focus:border-amber-500 rounded-xl text-white outline-none text-center" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="closeModal()" class="h-14 rounded-xl bg-slate-700 text-white font-extrabold text-lg btn-press">ANULEAZĂ</button>
+          <button onclick="confirmCustomEyes()" class="h-14 rounded-xl bg-amber-500 text-slate-950 font-black text-lg btn-press">CONFIRMĂ</button>
+        </div>
+      `);
+      setTimeout(() => document.getElementById('modal-eye-x')?.focus(), 100);
+    }
+
+    function confirmCustomEyes() {
+      const x = Number(document.getElementById('modal-eye-x')?.value);
+      const y = Number(document.getElementById('modal-eye-y')?.value);
+      if (!x || !y || x < 20 || y < 20) {
+        showToast('Introdu dimensiuni valide pentru ochiuri!', 'error');
+        return;
+      }
+      closeModal();
+      selectOchiuri(`${x}X${y}`);
+    }
+
+    function confirmDeleteAllModal() {
+      openModal(`
+        <h3 class="text-xl font-black text-red-400 mb-3">ȘTERGI TOT INVENTARUL?</h3>
+        <p class="text-slate-200 text-base mb-5">Ești sigur că vrei să ștergi toate cele <strong>${state.items.length}</strong> poziții salvate pe acest dispozitiv? Această acțiune nu poate fi anulată.</p>
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="closeModal()" class="h-14 rounded-xl bg-slate-700 text-white font-extrabold text-lg btn-press">NU, PĂSTREAZĂ</button>
+          <button onclick="executeDeleteAll()" class="h-14 rounded-xl bg-red-600 text-white font-black text-lg btn-press">DA, ȘTERGE TOT</button>
+        </div>
+      `);
+    }
+
+    function executeDeleteAll() {
+      state.items = [];
+      saveItems();
+      saveCalibration(null);
+      closeModal();
+      showToast('Tot inventarul a fost șters!', 'warning');
+      render();
+    }
+
+    function deleteSingleItem(id) {
+      state.items = state.items.filter(item => item.id !== id);
+      saveItems();
+      showToast('Poziție ștearsă!', 'warning');
+      render();
+    }
+
+    /**
+     * ============================================================================
+     * CONTROALE CANTITĂȚI & CÂNTĂRIRI (PAS FINAL)
+     * ============================================================================
+     */
+    function adjustCounter(field, delta) {
+      const current = parseFloat(String(state.wizard[field]).replace(',', '.')) || 0;
+      const next = Math.max(0, Number((current + delta).toFixed(2)));
+      state.wizard[field] = next;
+      render();
+    }
+
+    function updateCounterInput(field, rawValue) {
+      const val = Math.max(0, parseFloat(String(rawValue).replace(',', '.')) || 0);
+      state.wizard[field] = val;
+      updateLiveTotalsOnly();
+    }
+
+    function addWeighedEntry() {
+      const inputEl = document.getElementById('weight-sample-input');
+      const val = parseFloat(String(inputEl?.value || state.wizard.currentWeightInput).replace(',', '.'));
+      if (!val || val <= 0) {
+        showToast('Introdu o greutate validă în kg!', 'error');
+        if (inputEl) inputEl.focus();
+        return;
+      }
+      state.wizard.weighedList.push(Number(val.toFixed(2)));
+      state.wizard.currentWeightInput = '';
+
+      // Dacă suntem pe P1 Depozit Bara sau P2 Depozit Colac și totalul legăturilor/colacilor e mai mic decât nr cântăririlor, îl ajustăm automat
+      const combo = `${state.wizard.fabrica}|${state.wizard.departament}|${state.wizard.tip}`;
+      if (combo === 'P1|DEPOZIT|BARA' && state.wizard.legaturi < state.wizard.weighedList.length) {
+        state.wizard.legaturi = state.wizard.weighedList.length;
+      } else if (combo === 'P2|DEPOZIT|COLAC' && state.wizard.bucati < state.wizard.weighedList.length) {
+        state.wizard.bucati = state.wizard.weighedList.length;
+      }
+
+      render();
+      setTimeout(() => document.getElementById('weight-sample-input')?.focus(), 50);
+    }
+
+    function removeWeighedEntry(index) {
+      state.wizard.weighedList.splice(index, 1);
+      render();
+    }
+
+    function setPlasaMode(mode) {
+      state.wizard.plasaMode = mode;
+      render();
+    }
+
+    // Actualizare rapidă a sumei fără a pierde focusul din input
+    function updateLiveTotalsOnly() {
+      const calc = computeCurrentQuantities();
+      const totalEl = document.getElementById('live-total-kg');
+      const subEl = document.getElementById('live-sub-info');
+      if (totalEl) totalEl.textContent = `${formatNumber(calc.greutateTotala)} kg`;
+      if (subEl) {
+        subEl.textContent = `Introdus: ${formatNumber(calc.greutateIntrodusa)} kg | Calculat: ${formatNumber(calc.greutateCalculata)} kg | Buc: ${calc.bucati}`;
+      }
+    }
+
+    /**
+     * ============================================================================
+     * COMPONENTE UI REUTILIZABILE (MĂNUȘI-FRIENDLY, CONTRAST MARE)
+     * ============================================================================
+     */
+    function renderCounterControl({ label, field, value, hint = '' }) {
+      return `
+        <div class="bg-slate-800/90 border-2 border-slate-700 rounded-2xl p-2.5 w-full min-w-0 overflow-hidden">
+          <div class="flex justify-between items-center gap-1 mb-1.5">
+            <span class="text-xs sm:text-sm font-black uppercase tracking-tight text-amber-400 truncate">${label}</span>
+            ${hint ? `<span class="text-[11px] font-bold text-slate-400 shrink-0">${hint}</span>` : ''}
+          </div>
+          <div class="flex items-center gap-2 w-full min-w-0">
+            <button type="button" onclick="adjustCounter('${field}', -1)"
+              aria-label="Scade"
+              class="w-16 sm:w-20 h-14 sm:h-16 rounded-xl bg-slate-700 hover:bg-slate-600 active:bg-amber-500 active:text-slate-950 border-2 border-slate-500 flex items-center justify-center text-3xl sm:text-4xl font-black text-white btn-press shrink-0">
+              ▼
+            </button>
+            <input type="number" inputmode="numeric" value="${value || ''}" placeholder="0"
+              oninput="updateCounterInput('${field}', this.value)"
+              class="flex-1 min-w-0 w-0 h-14 sm:h-16 bg-slate-950 border-2 border-slate-600 focus:border-amber-400 rounded-xl text-center text-2xl sm:text-3xl font-black text-white outline-none" />
+            <button type="button" onclick="adjustCounter('${field}', 1)"
+              aria-label="Crește"
+              class="w-16 sm:w-20 h-14 sm:h-16 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 border-2 border-amber-300 flex items-center justify-center text-3xl sm:text-4xl font-black btn-press shrink-0">
+              ▲
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * ============================================================================
+     * RANDARE ECRANE PRINCIPALE
+     * ============================================================================
+     */
+    function renderHomeScreen() {
+      const totalItems = state.items.length;
+      const totalKg = state.items.reduce((sum, item) => sum + (Number(item.greutateTotala) || 0), 0);
+
+      return `
+        <!-- HEADER ACASĂ -->
+        <header class="px-4 py-4 bg-slate-950 border-b-2 border-slate-800 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black text-xl shadow-lg">
+              IO
+            </div>
+            <div>
+              <h1 class="text-xl font-black tracking-tight text-white leading-none">INVENTAR OȚEL</h1>
+              <p class="text-xs font-bold text-emerald-400 mt-1">● MOD OFFLINE ACTIV</p>
+            </div>
+          </div>
+          <div class="text-right">
+            <div class="text-xs font-bold text-slate-400 uppercase">Total Stoc</div>
+            <div class="text-lg font-black text-amber-400">${formatNumber(totalKg)} kg</div>
+          </div>
+        </header>
+
+        <!-- CORP ACASĂ (Fără scroll excesiv) -->
+        <main class="flex-1 flex flex-col justify-between p-4 gap-3 overflow-y-auto">
+          
+          <!-- 1. OPERATOR -->
+          <div class="bg-slate-800 border-2 ${state.operator.trim() ? 'border-emerald-500/60' : 'border-amber-500'} rounded-2xl p-3.5">
+            <label for="operator-input" class="block text-xs font-black uppercase tracking-wider text-amber-400 mb-1.5">
+              1. NUME OPERATOR / ECHIPĂ (OBLIGATORIU)
+            </label>
+            <input id="operator-input" type="text" value="${state.operator.replace(/"/g, '&quot;')}"
+              placeholder="Scrie numele tău aici..."
+              oninput="saveOperator(this.value)"
+              class="w-full h-14 px-4 rounded-xl bg-slate-950 border-2 border-slate-600 focus:border-amber-400 text-xl font-extrabold text-white placeholder-slate-500 outline-none" />
+          </div>
+
+          <!-- 2. BUTON PRINCIPAL ADAUGĂ PRODUS -->
+          <button onclick="startNewWizard()"
+            class="w-full min-h-[84px] rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 border-b-4 border-amber-700 flex items-center justify-center gap-3 px-4 shadow-xl btn-press">
+            <span class="text-4xl font-black leading-none">+</span>
+            <span class="text-2xl font-black tracking-tight">ADAUGĂ PRODUS NOU</span>
+          </button>
+
+          <!-- 3. LISTĂ INVENTAR -->
+          <button onclick="state.screen='LIST'; render();"
+            class="w-full min-h-[68px] rounded-2xl bg-slate-800 hover:bg-slate-700 border-2 border-slate-600 flex items-center justify-between px-5 btn-press">
+            <div class="flex items-center gap-3">
+              <span class="text-2xl">📋</span>
+              <div class="text-left">
+                <div class="text-lg font-black text-white">LISTĂ INVENTAR</div>
+                <div class="text-xs font-bold text-slate-300">${totalItems} poziții • ${formatNumber(totalKg)} kg</div>
+              </div>
+            </div>
+            <span class="text-2xl font-black text-amber-400">→</span>
+          </button>
+
+          <!-- 4. EXPORT & TRIMITERE -->
+          <div class="bg-slate-800/80 border-2 border-slate-700 rounded-2xl p-3.5">
+            <div class="text-xs font-black uppercase tracking-wider text-slate-300 mb-2.5 flex justify-between">
+              <span>TRIMITE CENTRALIZATOR (${totalItems} POZ.)</span>
+              <span class="text-amber-400">EXCEL / CSV</span>
+            </div>
+            <div class="grid grid-cols-1 gap-2.5">
+              <button onclick="handleExport('WHATSAPP')"
+                class="w-full h-14 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-lg flex items-center justify-center gap-2.5 border-b-4 border-emerald-800 btn-press ${totalItems === 0 ? 'opacity-50' : ''}">
+                <span>💬</span> TRIMITE PE WHATSAPP
+              </button>
+              <div class="grid grid-cols-2 gap-2.5">
+                <button onclick="handleExport('EMAIL')"
+                  class="h-14 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-base flex items-center justify-center gap-2 border-b-4 border-blue-800 btn-press ${totalItems === 0 ? 'opacity-50' : ''}">
+                  <span>✉️</span> EMAIL
+                </button>
+                <button onclick="handleExport('DOWNLOAD')"
+                  class="h-14 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-black text-base flex items-center justify-center gap-2 border-2 border-slate-500 btn-press ${totalItems === 0 ? 'opacity-50' : ''}">
+                  <span>📥</span> FIȘIER CSV
+                </button>
+              </div>
+            </div>
+          </div>
+        </main>
+      `;
+    }
+
+    function renderWizardHeader() {
+      const w = state.wizard;
+      const tags = [w.fabrica, w.departament, w.tip, w.calitate, w.diametru ? `Ø${w.diametru}` : '', w.lungime ? `L${w.lungime}` : '', w.format, w.ochiuri].filter(Boolean);
+
+      const steps = getWizardStepsFlow(w);
+      const currentIdx = steps.indexOf(w.step) + 1;
+
+      return `
+        <header class="px-3 py-2.5 bg-slate-950 border-b-2 border-slate-800 shrink-0">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-black uppercase tracking-wider text-amber-400">
+              PASUL ${currentIdx} DIN ${steps.length}
+            </span>
+            <span class="text-xs font-bold text-slate-400 truncate max-w-[160px]">
+              Op: ${state.operator}
+            </span>
+          </div>
+          <!-- Breadcrumb selecții curente -->
+          <div class="flex flex-wrap gap-1.5 min-h-[28px] items-center">
+            ${tags.length === 0
+              ? '<span class="text-xs font-bold text-slate-500">Selectează opțiunile pas cu pas...</span>'
+              : tags.map(t => `<span class="px-2.5 py-0.5 rounded-lg bg-slate-800 border border-amber-500/50 text-amber-300 text-xs font-black">${t}</span>`).join('')
+            }
+          </div>
+        </header>
+      `;
+    }
+
+    function renderWizardFooter() {
+      const w = state.wizard;
+      const isFinal = w.step === 'CANTITATE';
+
+      return `
+        <footer class="p-3 bg-slate-950 border-t-2 border-slate-800 grid grid-cols-3 gap-2.5 shrink-0">
+          <!-- BUTON ÎNAPOI (Săgeată stânga) -->
+          <button type="button" onclick="wizardGoBack()"
+            class="h-16 rounded-2xl bg-slate-800 hover:bg-slate-700 border-2 border-slate-600 text-white flex flex-col items-center justify-center btn-press">
+            <span class="text-2xl font-black leading-none">←</span>
+            <span class="text-xs font-black mt-1">ÎNAPOI</span>
+          </button>
+
+          <!-- BUTON ACASĂ -->
+          <button type="button" onclick="state.screen='HOME'; render();"
+            class="h-16 rounded-2xl bg-slate-800 hover:bg-slate-700 border-2 border-slate-600 text-amber-400 flex flex-col items-center justify-center btn-press">
+            <span class="text-2xl leading-none">🏠</span>
+            <span class="text-xs font-black mt-1">ACASĂ</span>
+          </button>
+
+          <!-- BUTON ÎNAINTE / SALVEAZĂ (Săgeată dreapta) -->
+          ${isFinal
+            ? `<button type="button" onclick="saveCurrentEntry('HOME')"
+                class="h-16 rounded-2xl bg-emerald-600 hover:bg-emerald-500 border-b-4 border-emerald-800 text-white flex flex-col items-center justify-center btn-press">
+                <span class="text-2xl font-black leading-none">✓</span>
+                <span class="text-xs font-black mt-1">GATA / ACASĂ</span>
+              </button>`
+            : `<button type="button" onclick="wizardGoNext()"
+                class="h-16 rounded-2xl bg-amber-500 hover:bg-amber-400 border-b-4 border-amber-700 text-slate-950 flex flex-col items-center justify-center btn-press">
+                <span class="text-2xl font-black leading-none">→</span>
+                <span class="text-xs font-black mt-1">ÎNAINTE</span>
+              </button>`
+          }
+        </footer>
+      `;
+    }
+
+    function renderWizardBody() {
+      const w = state.wizard;
+
+      // PAS 1: FABRICA
+      if (w.step === 'FABRICA') {
+        return `
+          <div class="flex-1 flex flex-col justify-center p-4 gap-3.5">
+            <h2 class="text-2xl font-black text-center text-white mb-1">ALEGE FABRICA</h2>
+            ${CONFIG.FABRICI.map(fab => `
+              <button onclick="selectFabrica('${fab}')"
+                class="w-full h-24 rounded-3xl ${w.fabrica === fab ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-white border-slate-600 hover:border-amber-400'} border-4 text-4xl font-black shadow-xl btn-press">
+                ${fab}
+              </button>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      // PAS 2: DEPARTAMENT
+      if (w.step === 'DEPARTAMENT') {
+        const deps = CONFIG.DEPARTMENTS[w.fabrica] || [];
+        return `
+          <div class="flex-1 flex flex-col justify-center p-4 gap-4">
+            <h2 class="text-2xl font-black text-center text-white mb-2">ALEGE DEPARTAMENTUL</h2>
+            ${deps.map(dep => `
+              <button onclick="selectDepartament('${dep}')"
+                class="w-full h-28 rounded-3xl ${w.departament === dep ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-white border-slate-600 hover:border-amber-400'} border-4 text-3xl font-black shadow-xl btn-press">
+                ${dep}
+              </button>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      // PAS 3: TIP PRODUS
+      if (w.step === 'TIP') {
+        const types = CONFIG.TYPES[`${w.fabrica}|${w.departament}`] || [];
+        return `
+          <div class="flex-1 flex flex-col justify-center p-4 gap-3.5">
+            <h2 class="text-2xl font-black text-center text-white mb-1">ALEGE TIPUL DE PRODUS</h2>
+            ${types.map(t => `
+              <button onclick="selectTip('${t}')"
+                class="w-full h-24 rounded-3xl ${w.tip === t ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-white border-slate-600 hover:border-amber-400'} border-4 text-3xl font-black shadow-xl btn-press">
+                ${t}
+              </button>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      // PAS 4: CALITATE
+      if (w.step === 'CALITATE') {
+        const quals = CONFIG.QUALITIES[`${w.fabrica}|${w.departament}|${w.tip}`] || [];
+        return `
+          <div class="flex-1 flex flex-col justify-center p-4">
+            <h2 class="text-2xl font-black text-center text-white mb-3">ALEGE CALITATEA</h2>
+            <div class="grid ${quals.length > 4 ? 'grid-cols-2' : 'grid-cols-1'} gap-3">
+              ${quals.map(q => `
+                <button onclick="selectCalitate('${q}')"
+                  class="h-20 rounded-2xl ${w.calitate === q ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-white border-slate-600 hover:border-amber-400'} border-2 text-2xl font-black shadow-lg btn-press">
+                  ${q}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      // PAS 5: DIAMETRU [mm]
+      if (w.step === 'DIAMETRU') {
+        const diams = CONFIG.DIAMETERS[`${w.fabrica}|${w.departament}|${w.tip}`] || [];
+        return `
+          <div class="flex-1 flex flex-col justify-center p-4">
+            <h2 class="text-2xl font-black text-center text-white mb-3">ALEGE DIAMETRUL [mm]</h2>
+            <div class="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+              ${diams.map(d => `
+                <button onclick="selectDiametru(${d})"
+                  class="h-16 rounded-2xl ${Number(w.diametru) === d ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-white border-slate-600 hover:border-amber-400'} border-2 text-2xl font-black shadow btn-press">
+                  Ø ${d}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      // PAS 6A: LUNGIME [mm] (BARA sau SEMIFABRICAT)
+      if (w.step === 'LUNGIME') {
+        const lengthsList = w.tip === 'SEMIFABRICAT' ? CONFIG.LENGTHS_SEMIFABRICAT : CONFIG.LENGTHS_BARA;
+        return `
+          <div class="flex-1 flex flex-col justify-center p-3">
+            <h2 class="text-xl font-black text-center text-white mb-2.5">ALEGE LUNGIMEA [mm]</h2>
+            <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">
+              ${lengthsList.map(len => `
+                <button onclick="selectLungime(${len})"
+                  class="h-14 rounded-xl ${Number(w.lungime) === len ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-white border-slate-600 hover:border-amber-400'} border-2 text-lg font-black btn-press">
+                  ${len}
+                </button>
+              `).join('')}
+              <button onclick="openCustomLengthModal()"
+                class="col-span-2 sm:col-span-1 h-14 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border-2 border-blue-400 text-sm font-black btn-press">
+                + ALTĂ LUNGIME
+              </button>
+              ${w.tip === 'SEMIFABRICAT' ? `
+                <button onclick="selectLungime(null)"
+                  class="col-span-3 sm:col-span-2 h-14 rounded-xl bg-slate-700 hover:bg-slate-600 text-amber-300 border-2 border-slate-500 text-sm font-black btn-press">
+                  FĂRĂ LUNGIME FIXĂ →
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      // PAS 6B: FORMAT [mm] (DOAR PENTRU PLASA SUDATA)
+      if (w.step === 'FORMAT') {
+        return `
+          <div class="flex-1 flex flex-col justify-center p-4 gap-2.5">
+            <h2 class="text-xl font-black text-center text-white mb-1">ALEGE DIMENSIUNEA FOII [mm]</h2>
+            <div class="grid grid-cols-1 gap-2.5">
+              ${CONFIG.MESH_FORMATS.map(fmt => `
+                <button onclick="selectFormat('${fmt}')"
+                  class="w-full h-16 rounded-2xl ${w.format === fmt ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-white border-slate-600 hover:border-amber-400'} border-2 text-2xl font-black btn-press">
+                  ${fmt}
+                </button>
+              `).join('')}
+              <button onclick="openCustomFormatModal()"
+                class="w-full h-14 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white border-2 border-blue-400 text-base font-black btn-press">
+                + ALTĂ DIMENSIUNE (LĂȚIME × LUNGIME)
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      // PAS 6C: OCHIURI [mm] (DOAR PENTRU PLASA SUDATA)
+      if (w.step === 'OCHIURI') {
+        return `
+          <div class="flex-1 flex flex-col justify-center p-4 gap-3">
+            <h2 class="text-2xl font-black text-center text-white mb-1">ALEGE OCHIURILE PLASEI [mm]</h2>
+            <div class="grid grid-cols-1 gap-3">
+              ${CONFIG.MESH_EYES.map(och => `
+                <button onclick="selectOchiuri('${och}')"
+                  class="h-20 rounded-2xl ${w.ochiuri === och ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-white border-slate-600 hover:border-amber-400'} border-2 text-3xl font-black btn-press">
+                  ${och}
+                </button>
+              `).join('')}
+              <button onclick="openCustomEyesModal()"
+                class="h-16 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white border-2 border-blue-400 text-lg font-black px-2 btn-press">
+                + ALT OCHI
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      // PAS 6D: FORMAT ETRIERI [cm] (DOAR PENTRU P2 FABRICA ETRIERI)
+      if (w.step === 'ETRIER_FORMAT') {
+        const specs = CONFIG.ETRIERI_SPECS[w.diametru] || [];
+        return `
+          <div class="flex-1 flex flex-col p-3 overflow-y-auto">
+            <h2 class="text-xl font-black text-center text-white mb-2.5 shrink-0">ALEGE FORMAT ETRIER (Ø${w.diametru} mm)</h2>
+            <div class="grid grid-cols-2 gap-2.5">
+              ${specs.map((sp, idx) => `
+                <button onclick='selectEtrierFormat(CONFIG.ETRIERI_SPECS[${w.diametru}][${idx}])'
+                  class="p-3 rounded-2xl ${w.format === sp.format ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-white border-slate-600 hover:border-amber-400'} border-2 flex flex-col items-center justify-center text-center btn-press">
+                  <span class="text-xl font-black">${sp.format}</span>
+                  <span class="text-xs font-extrabold ${w.format === sp.format ? 'text-slate-900' : 'text-amber-400'} mt-1">${sp.bucPerPalet} buc/pal</span>
+                  <span class="text-xs font-bold ${w.format === sp.format ? 'text-slate-800' : 'text-slate-300'}">${sp.kgPerPalet} kg/pal</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      // PAS FINAL: CANTITĂȚI & CALCUL AUTOMAT GREUTATE
+      if (w.step === 'CANTITATE') {
+        return renderQuantityStep();
+      }
+
+      return '';
+    }
+
+    function renderQuantityStep() {
+      const w = state.wizard;
+      const calc = computeCurrentQuantities();
+      const cumDiamKg = getCumulativeDiameterTotal();
+
+      let specificInputsHtml = '';
+
+      // CAZ A: P1 + DEPOZIT + BARA (Calibrare 2-3 legături, apoi calcul automat pe medie)
+      if (calc.combo === 'P1|DEPOZIT|BARA') {
+        specificInputsHtml = `
+          ${renderCounterControl({
+            label: '1. TOTAL LEGĂTURI [buc]',
+            field: 'legaturi',
+            value: w.legaturi,
+            hint: 'Mandatoriu'
+          })}
+
+          <div class="bg-slate-800/90 border-2 ${calc.calibrationCount > 0 ? 'border-emerald-500/70' : 'border-amber-500'} rounded-2xl p-2.5 w-full min-w-0 overflow-hidden">
+            <div class="flex justify-between items-center gap-1 mb-1.5">
+              <span class="text-xs font-black uppercase text-amber-400 truncate">2. CÂNTĂRIRE 2-3 LEGĂTURI</span>
+              <span class="text-[11px] font-black px-2 py-0.5 rounded bg-slate-950 text-emerald-400 shrink-0">
+                ${calc.calibrationCount > 0 ? `Medie: ${calc.avgCalibratedWeight.toFixed(1)} kg` : '1-3 cântăriri'}
+              </span>
+            </div>
+            <div class="flex items-center gap-2 w-full min-w-0">
+              <input id="weight-sample-input" type="number" inputmode="decimal" step="0.1"
+                value="${w.currentWeightInput}"
+                oninput="state.wizard.currentWeightInput = this.value"
+                onkeydown="if(event.key==='Enter') addWeighedEntry()"
+                placeholder="Greutate (kg)"
+                class="flex-1 min-w-0 w-0 h-14 sm:h-16 px-3 bg-slate-950 border-2 border-slate-600 focus:border-amber-400 rounded-xl text-xl sm:text-2xl font-black text-white outline-none" />
+              <button type="button" onclick="addWeighedEntry()"
+                class="px-3 sm:px-4 h-14 sm:h-16 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm leading-tight btn-press shrink-0">
+                + ADAUGĂ<br/>LEGĂTURĂ
+              </button>
+            </div>
+            ${w.weighedList.length > 0 ? `
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                ${w.weighedList.map((kg, idx) => `
+                  <span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs font-black text-white">
+                    #${idx + 1}: ${kg} kg
+                    <button type="button" onclick="removeWeighedEntry(${idx})" class="text-red-400 font-black px-1">✕</button>
+                  </span>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          ${renderCounterControl({
+            label: '3. BUCĂȚI EXTRA [buc]',
+            field: 'bucati',
+            value: w.bucati,
+            hint: 'Opțional'
+          })}
+        `;
+      }
+
+      // CAZ C: P1 + FABRICA + COLAC  SAU  P2 + DEPOZIT + BOBINE (Introducere manuală fiecare colac/bobină)
+      else if (calc.combo === 'P1|FABRICA|COLAC' || calc.combo === 'P2|DEPOZIT|BOBINE') {
+        const itemLabel = w.tip === 'BOBINE' ? 'BOBINĂ' : 'COLAC';
+        specificInputsHtml = `
+          <div class="bg-slate-800/90 border-2 border-amber-500 rounded-2xl p-3 w-full min-w-0 overflow-hidden">
+            <label class="block text-xs font-black uppercase text-amber-400 mb-2">
+              GREUTATE ${itemLabel} #${w.weighedList.length + 1} [kg]
+            </label>
+            <div class="flex items-center gap-2 w-full min-w-0">
+              <input id="weight-sample-input" type="number" inputmode="decimal" step="0.1"
+                value="${w.currentWeightInput}"
+                oninput="state.wizard.currentWeightInput = this.value"
+                onkeydown="if(event.key==='Enter') addWeighedEntry()"
+                placeholder="ex: 1250"
+                class="flex-1 min-w-0 w-0 h-16 px-3 bg-slate-950 border-2 border-slate-600 focus:border-amber-400 rounded-xl text-2xl sm:text-3xl font-black text-white outline-none" />
+              <button type="button" onclick="addWeighedEntry()"
+                class="px-3.5 sm:px-5 h-16 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm leading-tight btn-press shrink-0">
+                + ADAUGĂ<br/>${itemLabel}
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-3 max-h-40 overflow-y-auto">
+            <div class="text-xs font-black text-slate-400 uppercase mb-2">
+              LISTĂ CÂNTĂRIRI LOT (${w.weighedList.length} BUC):
+            </div>
+            ${w.weighedList.length === 0
+              ? '<div class="text-sm font-bold text-slate-500 text-center py-3">Nicio greutate adăugată încă.</div>'
+              : `<div class="grid grid-cols-2 gap-2">
+                  ${w.weighedList.map((kg, idx) => `
+                    <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950 border border-slate-700">
+                      <span class="text-sm font-black text-white">#${idx + 1}: <span class="text-amber-400">${kg} kg</span></span>
+                      <button type="button" onclick="removeWeighedEntry(${idx})" class="w-8 h-8 rounded-lg bg-red-900/60 text-red-300 font-black">✕</button>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </div>
+        `;
+      }
+
+      // CAZ D: P2 + DEPOZIT + COLAC (Calibrare 2-3 colaci, apoi calcul automat)
+      else if (calc.combo === 'P2|DEPOZIT|COLAC') {
+        specificInputsHtml = `
+          ${renderCounterControl({
+            label: '1. NUMĂR TOTAL COLACI [buc]',
+            field: 'bucati',
+            value: w.bucati,
+            hint: 'Mandatoriu'
+          })}
+
+          <div class="bg-slate-800/90 border-2 ${calc.calibrationCount > 0 ? 'border-emerald-500/70' : 'border-amber-500'} rounded-2xl p-2.5 w-full min-w-0 overflow-hidden">
+            <div class="flex justify-between items-center gap-1 mb-1.5">
+              <span class="text-xs font-black uppercase text-amber-400 truncate">2. CÂNTĂRIRE 2-3 COLACI</span>
+              <span class="text-[11px] font-black px-2 py-0.5 rounded bg-slate-950 text-emerald-400 shrink-0">
+                ${calc.calibrationCount > 0 ? `Medie: ${calc.avgCalibratedWeight.toFixed(1)} kg` : '1-3 cântăriri'}
+              </span>
+            </div>
+            <div class="flex items-center gap-2 w-full min-w-0">
+              <input id="weight-sample-input" type="number" inputmode="decimal" step="0.1"
+                value="${w.currentWeightInput}"
+                oninput="state.wizard.currentWeightInput = this.value"
+                onkeydown="if(event.key==='Enter') addWeighedEntry()"
+                placeholder="Greutate (kg)"
+                class="flex-1 min-w-0 w-0 h-14 sm:h-16 px-3 bg-slate-950 border-2 border-slate-600 focus:border-amber-400 rounded-xl text-xl sm:text-2xl font-black text-white outline-none" />
+              <button type="button" onclick="addWeighedEntry()"
+                class="px-3 sm:px-4 h-14 sm:h-16 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm leading-tight btn-press shrink-0">
+                + ADAUGĂ<br/>COLAC
+              </button>
+            </div>
+            ${w.weighedList.length > 0 ? `
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                ${w.weighedList.map((kg, idx) => `
+                  <span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs font-black text-white">
+                    #${idx + 1}: ${kg} kg
+                    <button type="button" onclick="removeWeighedEntry(${idx})" class="text-red-400 font-black px-1">✕</button>
+                  </span>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      // CAZ E: P2 + DEPOZIT + PLASA SUDATA (Calcul automat din Diametru, Format și Ochiuri, predefinit 50 buc/leg)
+      else if (calc.combo === 'P2|DEPOZIT|PLASA SUDATA') {
+        specificInputsHtml = `
+          <div class="bg-blue-950/60 border border-blue-500/40 rounded-xl px-3 py-2 text-xs font-bold text-blue-200 flex justify-between">
+            <span>Greutate foaie Ø${w.diametru} (${w.format}, ochi ${w.ochiuri}):</span>
+            <span class="font-black text-white">${calc.unitWeight.toFixed(2)} kg / foaie</span>
+          </div>
+
+          ${renderCounterControl({
+            label: '1. LEGĂTURI / PACHETE [buc]',
+            field: 'legaturi',
+            value: w.legaturi,
+            hint: 'Mandatoriu'
+          })}
+
+          ${renderCounterControl({
+            label: '2. BUCĂȚI / LEGĂTURĂ (FOI/PACHET)',
+            field: 'bucatiPerLegatura',
+            value: w.bucatiPerLegatura,
+            hint: 'Predefinit 50'
+          })}
+        `;
+      }
+
+      // CAZ F: P2 + FABRICA + ETRIERI (Paleți -> Total Bucăți & Total kg automat)
+      else if (calc.combo === 'P2|FABRICA|ETRIERI') {
+        const sp = w.etrierSpec;
+        specificInputsHtml = `
+          <div class="bg-amber-950/40 border border-amber-500/50 rounded-xl px-3 py-2.5 text-xs font-bold text-amber-200 flex justify-between items-center">
+            <span>Format ${sp.format} (Ø${w.diametru}):</span>
+            <span class="font-black text-white">${sp.bucPerPalet} buc/pal • ${sp.kgPerPalet} kg/pal</span>
+          </div>
+
+          ${renderCounterControl({
+            label: 'NUMĂR PALEȚI [buc]',
+            field: 'paleti',
+            value: w.paleti,
+            hint: 'Suportă și zecimale (ex: 0.5)'
+          })}
+
+          <div class="bg-slate-800 border-2 border-slate-700 rounded-2xl p-3 flex justify-between items-center">
+            <span class="text-xs font-black uppercase text-slate-400">TOTAL BUCĂȚI ETRIERI:</span>
+            <span class="text-2xl font-black text-amber-400">${formatNumber(calc.bucati)} buc</span>
+          </div>
+        `;
+      }
+
+      // CAZ G: P3 + FABRICA + FASONAT / SEMIFABRICAT (Greutate kg mandatoriu + Bucăți & Legături opțional)
+      else if (calc.combo === 'P3|FABRICA|FASONAT' || calc.combo === 'P3|FABRICA|SEMIFABRICAT') {
+        specificInputsHtml = `
+          <div class="bg-slate-800/90 border-2 border-amber-500 rounded-2xl p-3">
+            <label class="block text-xs font-black uppercase tracking-wider text-amber-400 mb-1.5">
+              1. GREUTATE TOTALĂ [kg] (MANDATORIU)
+            </label>
+            <input type="number" inputmode="decimal" step="0.1"
+              value="${w.manualWeight}"
+              oninput="state.wizard.manualWeight = this.value; updateLiveTotalsOnly();"
+              placeholder="Introdu greutatea în kg..."
+              class="w-full h-16 px-4 bg-slate-950 border-2 border-slate-600 focus:border-amber-400 rounded-xl text-3xl font-black text-white outline-none" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full min-w-0">
+            ${renderCounterControl({
+              label: '2. BUCĂȚI (OPȚ.)',
+              field: 'bucati',
+              value: w.bucati
+            })}
+            ${renderCounterControl({
+              label: '3. LEGĂTURI (OPȚ.)',
+              field: 'legaturi',
+              value: w.legaturi
+            })}
+          </div>
+        `;
+      }
+
+      return `
+        <div class="flex-1 flex flex-col justify-between p-2.5 sm:p-3 gap-2 overflow-y-auto overflow-x-hidden w-full min-w-0">
+          <div class="flex flex-col gap-2 w-full min-w-0">
+            ${specificInputsHtml}
+          </div>
+
+          <!-- CARD REZULTAT GREUTATE TOTALĂ -->
+          <div class="bg-slate-950 border-2 border-emerald-500 rounded-2xl p-2.5 shadow-lg w-full min-w-0">
+            <div class="flex justify-between items-baseline gap-2">
+              <span class="text-xs font-black uppercase text-emerald-400">GREUTATE LOT:</span>
+              <span id="live-total-kg" class="text-2xl sm:text-3xl font-black text-white">${formatNumber(calc.greutateTotala)} kg</span>
+            </div>
+            <div id="live-sub-info" class="text-[11px] sm:text-xs font-bold text-slate-400 mt-0.5 truncate">
+              Introdus: ${formatNumber(calc.greutateIntrodusa)} kg | Calculat: ${formatNumber(calc.greutateCalculata)} kg | Buc: ${calc.bucati}
+            </div>
+            ${cumDiamKg > 0 ? `
+              <div class="text-[11px] font-extrabold text-amber-400 mt-1 pt-1 border-t border-slate-800 truncate">
+                Total cumulat Ø${w.diametru} (${w.tip}): ${formatNumber(cumDiamKg + calc.greutateTotala)} kg
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- BUTOANE RAPIDE SALVARE TEREN -->
+          <div class="grid grid-cols-1 gap-2 w-full min-w-0">
+            <button type="button" onclick="saveCurrentEntry('SAME_PRODUCT')"
+              class="w-full h-14 sm:h-16 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 border-b-4 border-emerald-700 font-black text-sm sm:text-lg flex items-center justify-center gap-2 px-2 shadow-lg btn-press">
+              <span>💾</span> SALVEAZĂ ȘI CONTINUĂ ACELAȘI PRODUS
+            </button>
+            <button type="button" onclick="saveCurrentEntry('CHANGE_DIAMETER')"
+              class="w-full h-12 sm:h-14 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border-b-4 border-blue-800 font-black text-xs sm:text-base flex items-center justify-center gap-2 px-2 btn-press">
+              <span>🔄</span> SALVEAZĂ ȘI SCHIMBĂ DIAMETRUL
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderListScreen() {
+      const totalKg = state.items.reduce((s, i) => s + (Number(i.greutateTotala) || 0), 0);
+
+      // Sumar grupat pe Fabrică + Tip + Diametru (kg & bucăți)
+      const summaryMap = {};
+      state.items.forEach(item => {
+        const key = `${item.fabrica} ${item.departament} • ${item.tip} Ø${item.diametru}`;
+        if (!summaryMap[key]) {
+          summaryMap[key] = { kg: 0, buc: 0 };
+        }
+        summaryMap[key].kg += (Number(item.greutateTotala) || 0);
+        summaryMap[key].buc += (Number(item.bucati) || 0);
+      });
+
+      return `
+        <header class="px-4 py-3.5 bg-slate-950 border-b-2 border-slate-800 flex items-center justify-between shrink-0">
+          <div>
+            <h2 class="text-xl font-black text-white">LISTĂ INVENTAR</h2>
+            <p class="text-xs font-bold text-amber-400">${state.items.length} poziții • Total: ${formatNumber(totalKg)} kg</p>
+          </div>
+          ${state.items.length > 0 ? `
+            <button onclick="confirmDeleteAllModal()"
+              class="px-3 h-11 rounded-xl bg-red-900/70 border border-red-500 text-red-200 text-xs font-black btn-press">
+              🗑️ ȘTERGE TOT
+            </button>
+          ` : ''}
+        </header>
+
+        <main class="flex-1 overflow-y-auto p-3 flex flex-col gap-3">
+          ${state.items.length === 0 ? `
+            <div class="flex-1 flex flex-col items-center justify-center text-center p-6">
+              <div class="text-5xl mb-3">📦</div>
+              <div class="text-xl font-black text-slate-300">Nu ai niciun produs inventariat încă.</div>
+              <p class="text-sm text-slate-400 mt-1">Apasă butonul de mai jos pentru a începe.</p>
+            </div>
+          ` : `
+            <!-- Sumar pe diametre -->
+            <div class="bg-slate-800/80 border border-slate-700 rounded-2xl p-3">
+              <div class="text-xs font-black uppercase text-amber-400 mb-2">SUMAR PER FABRICĂ / DIAMETRU:</div>
+              <div class="flex flex-col gap-1.5">
+                ${Object.entries(summaryMap).map(([k, data]) => `
+                  <div class="flex justify-between items-center text-sm font-extrabold border-b border-slate-700/60 pb-1 last:border-0 last:pb-0">
+                    <span class="text-slate-200">${k}</span>
+                    <span class="text-emerald-400 text-right">${formatNumber(data.kg)} kg <span class="text-xs text-slate-400">(${formatNumber(data.buc)} buc)</span></span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- Lista detaliată -->
+            <div class="flex flex-col gap-2.5">
+              ${state.items.map((item, idx) => `
+                <div class="bg-slate-800 border-2 border-slate-700 rounded-2xl p-3.5 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="text-xs font-black px-2 py-0.5 rounded bg-amber-500 text-slate-950">#${state.items.length - idx}</span>
+                      <span class="text-base font-black text-white">${item.fabrica} • ${item.tip} ${item.calitate} Ø${item.diametru}</span>
+                    </div>
+                    <div class="text-xs font-bold text-slate-300 mt-1">
+                      ${item.departament}
+                      ${item.lungime ? ` • L=${item.lungime}mm` : ''}
+                      ${item.format ? ` • ${item.format}` : ''}
+                      ${item.ochiuri ? ` (${item.ochiuri})` : ''}
+                    </div>
+                    <div class="text-xs font-bold text-slate-400 mt-0.5">
+                      ${item.legaturi ? `${item.tip === 'ETRIERI' ? 'Pal' : 'Leg'}: ${item.legaturi} • ` : ''}Buc: ${formatNumber(item.bucati)} • <span class="text-emerald-400 font-black text-sm">${formatNumber(item.greutateTotala)} kg</span>
+                    </div>
+                  </div>
+                  <button onclick="deleteSingleItem('${item.id}')"
+                    aria-label="Șterge poziția"
+                    class="w-14 h-14 rounded-xl bg-red-950/80 border-2 border-red-500/60 text-red-300 font-black text-xl flex items-center justify-center shrink-0 btn-press">
+                    ✕
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </main>
+
+        <footer class="p-3 bg-slate-950 border-t-2 border-slate-800 grid grid-cols-2 gap-3 shrink-0">
+          <button onclick="state.screen='HOME'; render();"
+            class="h-16 rounded-2xl bg-slate-800 border-2 border-slate-600 text-white font-black text-lg flex items-center justify-center gap-2 btn-press">
+            <span>🏠</span> ACASĂ
+          </button>
+          <button onclick="startNewWizard()"
+            class="h-16 rounded-2xl bg-amber-500 text-slate-950 font-black text-lg flex items-center justify-center gap-2 btn-press">
+            <span>+</span> ADAUGĂ
+          </button>
+        </footer>
+      `;
+    }
+
+    /**
+     * ============================================================================
+     * FUNCȚIA PRINCIPALĂ DE RANDARE
+     * ============================================================================
+     */
+    function render() {
+      const appEl = document.getElementById('app');
+      if (state.screen === 'HOME') {
+        appEl.innerHTML = renderHomeScreen();
+      } else if (state.screen === 'WIZARD') {
+        appEl.innerHTML = `
+          ${renderWizardHeader()}
+          ${renderWizardBody()}
+          ${renderWizardFooter()}
+        `;
+      } else if (state.screen === 'LIST') {
+        appEl.innerHTML = renderListScreen();
+      }
+    }
+
+    // Inițializare la încărcarea paginii
+    window.addEventListener('DOMContentLoaded', () => {
+      render();
+    });
+  </script>
+</body>
+</html>
